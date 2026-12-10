@@ -1,0 +1,32 @@
+name: Build packs
+
+# Manual runs only until Duelnote 1.0.0: the packs are kept as a workflow
+# artifact. The nightly schedule and the rolling release come with 1.0.0.
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: Months of usage statistics to include
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global esbuild@0.25.12
+      - name: Build and sign
+        env:
+          DUELNOTE_SIGNING_KEY: ${{ secrets.DUELNOTE_SIGNING_KEY }}
+        run: node pipeline/build.mjs --out out --work work --months "${{ inputs.months }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packs
+          path: out/
+          retention-days: 14

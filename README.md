@@ -12,6 +12,17 @@ Packs never contain game images or icons, personal data, or app code other than 
 
 The pack format is plain JSON shards plus a signed manifest, so anyone can run their own community source.
 
+## Building locally
+
+Needs Node.js 24, git and esbuild on `PATH`.
+
+```sh
+node pipeline/keygen.mjs dev.key > dev.pub   # once: a key for local builds
+node pipeline/build.mjs --out out --work work --key dev.key
+```
+
+`out/` then holds the shards, `manifest.json` and its signature `manifest.json.sig`. The official key lives only in this repository's Actions secrets.
+
 ## Sources
 
 | Pack | Source | Licence |
@@ -19,7 +30,7 @@ The pack format is plain JSON shards plus a signed manifest, so anyone can run t
 | Game data | Showdown (`data/mods/champions`) | MIT |
 | Calculator | Smogon damage-calc, built from master | MIT |
 | Sample sets | Smogon damage-calc sets | MIT |
-| Usage statistics | smogon.com/stats, Pikalytics | Fetched at most daily |
+| Usage statistics | smogon.com/stats (Pikalytics to follow) | Fetched at most daily |
 | Layout profiles, corrections | Made by this project | GPL-3.0-or-later |
 
 Unofficial fan-made tool. Not affiliated with or endorsed by the game's makers.
