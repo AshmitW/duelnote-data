@@ -4,7 +4,7 @@ The pipeline that builds Duelnote's data packs: the game data, damage calculator
 
 > **Status:** packs are rebuilt nightly and published as the assets of the rolling `packs` release, which Duelnote downloads and checks.
 
-## How it will work
+## How it works
 
 A GitHub Actions workflow downloads the upstream sources, builds the calculator bundle, converts everything to Duelnote's pack format, splits it into shards by type, source, format and month, writes a manifest with SHA-256 checksums and signs it with ed25519. Packs are published as assets of one rolling release that is replaced on each run.
 
