@@ -2,7 +2,7 @@
 
 The pipeline that builds Duelnote's data packs: the game data, damage calculator bundle, sample sets, usage statistics, screen layouts and corrections the app downloads.
 
-> **Status:** early development. The pipeline is built with Duelnote milestone 0.7.0. Until Duelnote 1.0.0, packs are built locally or as workflow artifacts on manual runs; there is no nightly schedule and no published release yet.
+> **Status:** packs are rebuilt nightly and published as the assets of the rolling `packs` release, which Duelnote downloads and checks.
 
 ## How it will work
 
