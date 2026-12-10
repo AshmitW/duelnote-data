@@ -100,12 +100,25 @@ function top(list, total) {
     .map(([name, n]) => [name, Math.round((n / total) * 1e4) / 1e4]);
 }
 
-function trimUsage(raw) {
+/** Lead counts by species, from a leads table ("| 1 | Garchomp | 5.2% | 4794 | 4.9% |"). */
+function parseLeads(text) {
+  const leads = {};
+  for (const line of text.split('\n')) {
+    const cells = line.split('|').map((c) => c.trim());
+    if (cells.length < 6 || !/^\d+$/.test(cells[1])) continue;
+    leads[cells[2]] = Number(cells[4]);
+  }
+  return leads;
+}
+
+function trimUsage(raw, leads) {
   const data = {};
   for (const [species, s] of Object.entries(raw.data)) {
     const total = s['Raw count'] || 1;
     data[species] = {
       usage: Math.round(s.usage * 1e5) / 1e5,
+      // How often it leads, of the teams it's on.
+      lead: leads[species] != null ? Math.round((leads[species] / total) * 1e3) / 1e3 : null,
       moves: top(s.Moves, total),
       items: top(s.Items, total),
       abilities: top(s.Abilities, total),
@@ -127,8 +140,9 @@ async function usage(out, months) {
         const name = `${id}-${cutoff}.json`;
         if (!listing.includes(`"${name}"`)) continue;
         const raw = JSON.parse(await fetchText(`${STATS}${month}/chaos/${name}`));
+        const leads = parseLeads(await fetchText(`${STATS}${month}/leads/${id}-${cutoff}.txt`).catch(() => ''));
         const path = `usage/smogon/${format}/${month}-${cutoff}.json`;
-        write(out, path, JSON.stringify(trimUsage(raw)));
+        write(out, path, JSON.stringify(trimUsage(raw, leads)));
         shards.push({ path, kind: 'usage', source: 'smogon', format, month, cutoff, version: month });
       }
     }
