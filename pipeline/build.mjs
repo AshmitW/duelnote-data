@@ -150,6 +150,12 @@ async function usage(out, months) {
   return shards;
 }
 
+/** The regulation the usage formats are for: "gen9championsbssregmc" gives "M-C". */
+function regulation() {
+  const m = USAGE_FORMATS.singles.match(/reg([a-z]+)$/);
+  return m ? m[1].toUpperCase().split('').join('-') : null;
+}
+
 function signingKey(path) {
   const pem = path ? readFileSync(path, 'utf8') : process.env.DUELNOTE_SIGNING_KEY;
   if (!pem) throw new Error('no signing key: pass --key or set DUELNOTE_SIGNING_KEY');
@@ -173,7 +179,11 @@ async function main() {
     s.sha256 = sha256(buf);
     s.size = buf.length;
   }
-  const manifest = JSON.stringify({ schema: SCHEMA, built_at: new Date().toISOString(), shards }, null, 1);
+  const manifest = JSON.stringify(
+    { schema: SCHEMA, built_at: new Date().toISOString(), regulation: regulation(), shards },
+    null,
+    1,
+  );
   writeFileSync(join(a.out, 'manifest.json'), manifest);
   writeFileSync(join(a.out, 'manifest.json.sig'), sign(null, Buffer.from(manifest), key).toString('base64') + '\n');
   const total = shards.reduce((n, s) => n + s.size, 0);
