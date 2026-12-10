@@ -1,8 +1,10 @@
 name: Build packs
 
-# Manual runs only until Duelnote 1.0.0: the packs are kept as a workflow
-# artifact. The nightly schedule and the rolling release come with 1.0.0.
+# Nightly, and on demand: builds and signs the packs, then replaces the assets
+# of the rolling `packs` release the app downloads from.
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       months:
@@ -10,7 +12,11 @@ on:
         default: "1"
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: packs
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -24,9 +30,18 @@ jobs:
       - name: Build and sign
         env:
           DUELNOTE_SIGNING_KEY: ${{ secrets.DUELNOTE_SIGNING_KEY }}
-        run: node pipeline/build.mjs --out out --work work --months "${{ inputs.months }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: packs
-          path: out/
-          retention-days: 14
+        run: node pipeline/build.mjs --out out --work work --months "${{ inputs.months || '1' }}"
+      - name: Flatten for the release
+        # Release assets have no folders: "calc/calc.js" is uploaded as
+        # "calc__calc.js", and the app asks for it by that name.
+        run: |
+          mkdir -p upload
+          cd out
+          find . -type f | sed 's|^\./||' | while read -r f; do cp "$f" "../upload/${f//\//__}"; done
+      - name: Publish to the packs release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view packs >/dev/null 2>&1 || \
+            gh release create packs --title "Data packs" --notes "Rolling data packs, rebuilt nightly. Signed; the app checks every file." --latest=false
+          gh release upload packs upload/* --clobber
