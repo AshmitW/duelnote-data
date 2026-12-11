@@ -1,5 +1,5 @@
 // Builds Duelnote's data packs into an output folder: the calculator bundle,
-// sample sets, usage statistics and layout profiles, then a manifest with
+// sample sets, usage statistics, learnsets and layout profiles, then a manifest with
 // SHA-256 checksums signed with ed25519.
 //
 // Usage: node pipeline/build.mjs --out out --work work [--key signing.key] [--months 1]
@@ -15,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 const SCHEMA = 1;
 const CALC_REPO = 'https://github.com/smogon/damage-calc.git';
 const STATS = 'https://www.smogon.com/stats/';
+// Showdown's data for this game (MIT): the movepool each species can have.
+const SHOWDOWN = 'smogon/pokemon-showdown';
+const LEARNSETS = 'data/mods/champions/learnsets.ts';
 // Singles and doubles ladders for the current regulation.
 const USAGE_FORMATS = { singles: 'gen9championsbssregmc', doubles: 'gen9championsvgc2026regmc' };
 const CUTOFFS = [0, 1500, 1630, 1760];
@@ -150,6 +153,30 @@ async function usage(out, months) {
   return shards;
 }
 
+/**
+ * Every move each species can learn in this game, from Showdown, as
+ * { species id: [move ids] }. Read line by line rather than run: the source
+ * is TypeScript, and nothing fetched is ever executed.
+ */
+async function learnsets(out) {
+  const commit = JSON.parse(await fetchText(`https://api.github.com/repos/${SHOWDOWN}/commits/master`)).sha;
+  const text = await fetchText(`https://raw.githubusercontent.com/${SHOWDOWN}/${commit}/${LEARNSETS}`);
+  const table = {};
+  let species = null;
+  for (const line of text.split('\n')) {
+    const mon = line.match(/^\t([a-z0-9]+): \{/);
+    if (mon) {
+      species = mon[1];
+      continue;
+    }
+    const move = line.match(/^\t\t\t([a-z0-9]+): \[/);
+    if (move && species) (table[species] ??= []).push(move[1]);
+  }
+  if (Object.keys(table).length < 100) throw new Error(`learnsets: only ${Object.keys(table).length} species read`);
+  write(out, 'learnsets/champions.json', JSON.stringify(table));
+  return [{ path: 'learnsets/champions.json', kind: 'learnsets', source: 'showdown', version: commit }];
+}
+
 /** The regulation the usage formats are for: "gen9championsbssregmc" gives "M-C". */
 function regulation() {
   const m = USAGE_FORMATS.singles.match(/reg([a-z]+)$/);
@@ -173,6 +200,7 @@ async function main() {
     ...copySets(checkout, a.out),
     ...copyProfiles(a.out),
     ...(await usage(a.out, a.months)),
+    ...(await learnsets(a.out)),
   ];
   for (const s of shards) {
     const buf = readFileSync(join(a.out, s.path));

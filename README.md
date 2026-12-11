@@ -28,6 +28,7 @@ node pipeline/build.mjs --out out --work work --key dev.key
 | Pack | Source | Licence |
 |---|---|---|
 | Game data | Showdown (`data/mods/champions`) | MIT |
+| Learnsets | Showdown (`data/mods/champions/learnsets.ts`), pinned to a commit | MIT |
 | Calculator | Smogon damage-calc, built from master | MIT |
 | Sample sets | Smogon damage-calc sets | MIT |
 | Usage statistics | smogon.com/stats (Pikalytics to follow) | Fetched at most daily |
