@@ -310,24 +310,18 @@ export function buildChampionsDex(files, learnsets) {
     for (const m of list) learnsetMoves.add(m);
   }
 
+  const toId = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
   // Species: legal in Champions (not Past/Illegal in formats-data, or present in
-  // learnsets), plus their legal forms.
+  // learnsets), plus battle-only forms of legal species (e.g. Palafin-Hero,
+  // Morpeko-Hangry, Mimikyu-Busted) which inherit legality without a formats-data entry.
   const species = {};
   const usedAbilities = new Set();
-  for (const [id, p] of Object.entries(basePokedex)) {
-    if (!p.name || !p.baseStats || !p.types) continue;
-    if (p.num <= 0) continue;
-    const fd = formatsData[id];
-    const inLearnsets = Object.hasOwn(learnsets, id);
-    const nonstandard = fd?.isNonstandard ?? p.isNonstandard;
-    const illegal = fd?.tier === 'Illegal' || (nonstandard != null && nonstandard !== 'Unobtainable');
-    if (illegal && !inLearnsets) continue;
-    if (!fd && !inLearnsets) continue;
-
+  const recordSpecies = (id, p) => {
     for (const ab of Object.values(p.abilities ?? {})) {
-      if (typeof ab === 'string') usedAbilities.add(ab.toLowerCase().replace(/[^a-z0-9]/g, ''));
+      if (typeof ab === 'string') usedAbilities.add(toId(ab));
     }
-
+    const isBattleOnly = Boolean(p.battleOnly || p.requiredItem);
     species[id] = omitEmpty({
       name: p.name,
       num: p.num,
@@ -346,7 +340,29 @@ export function buildChampionsDex(files, learnsets) {
       forme: p.forme,
       otherFormes: p.otherFormes,
       requiredItem: p.requiredItem,
+      battleOnly: isBattleOnly || undefined,
     });
+  };
+
+  for (const [id, p] of Object.entries(basePokedex)) {
+    if (!p.name || !p.baseStats || !p.types) continue;
+    if (p.num <= 0) continue;
+    const fd = formatsData[id];
+    const inLearnsets = Object.hasOwn(learnsets, id);
+    const nonstandard = fd?.isNonstandard ?? p.isNonstandard;
+    const illegal = fd?.tier === 'Illegal' || (nonstandard != null && nonstandard !== 'Unobtainable');
+    if (illegal && !inLearnsets) continue;
+    if (!fd && !inLearnsets) continue;
+    recordSpecies(id, p);
+  }
+
+  for (const [id, p] of Object.entries(basePokedex)) {
+    if (species[id] || !p.battleOnly || !p.name || !p.baseStats || !p.types) continue;
+    const fd = formatsData[id];
+    const nonstandard = fd?.isNonstandard ?? p.isNonstandard;
+    if (fd?.tier === 'Illegal' || (nonstandard != null && nonstandard !== 'Unobtainable')) continue;
+    const bases = Array.isArray(p.battleOnly) ? p.battleOnly : [p.battleOnly];
+    if (bases.some((b) => species[toId(b)])) recordSpecies(id, p);
   }
 
   // Filter otherFormes to forms actually present in Champions so the UI doesn't
