@@ -52,7 +52,13 @@ const run = (cmd, argv, cwd) => execFileSync(cmd, argv, { cwd, stdio: ['ignore',
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 async function fetchText(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': AGENT } });
+  const headers = { 'User-Agent': AGENT };
+  // GitHub's API limits unsigned calls per address, which shared CI runners
+  // run out of; the workflow's own token lifts that.
+  if (url.startsWith('https://api.github.com/') && process.env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
+  const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   return res.text();
 }

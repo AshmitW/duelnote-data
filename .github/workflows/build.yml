@@ -30,6 +30,7 @@ jobs:
       - name: Build and sign
         env:
           DUELNOTE_SIGNING_KEY: ${{ secrets.DUELNOTE_SIGNING_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node pipeline/build.mjs --out out --work work --months "${{ inputs.months || '1' }}"
       - name: Flatten for the release
         # Release assets have no folders: "calc/calc.js" is uploaded as
