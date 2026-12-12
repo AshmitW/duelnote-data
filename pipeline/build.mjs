@@ -18,8 +18,16 @@ const STATS = 'https://www.smogon.com/stats/';
 // Showdown's data for this game (MIT): the movepool each species can have.
 const SHOWDOWN = 'smogon/pokemon-showdown';
 const LEARNSETS = 'data/mods/champions/learnsets.ts';
-// Singles and doubles ladders for the current regulation.
-const USAGE_FORMATS = { singles: 'gen9championsbssregmc', doubles: 'gen9championsvgc2026regmc' };
+// The regulation being played now. Set by hand when the game moves on; the
+// usage statistics follow by themselves once Smogon publishes them.
+const REGULATION = 'M-D';
+// Singles and doubles ladders, current regulation first. Usage for a new
+// regulation is published a month after it starts, so until then the
+// previous regulation's statistics are used and the manifest says so.
+const USAGE_FORMATS = {
+  singles: ['gen9championsbssregmd', 'gen9championsbssregmc'],
+  doubles: ['gen9championsvgc2026regmd', 'gen9championsvgc2026regmc'],
+};
 const CUTOFFS = [0, 1500, 1630, 1760];
 // Entries kept per list in each species' usage: plenty for prediction, a
 // fraction of the raw file.
@@ -132,13 +140,24 @@ function trimUsage(raw, leads) {
   return { battles: raw.info?.['number of battles'] ?? 0, data };
 }
 
+/** "gen9championsbssregmc" gives "M-C". */
+function regulationOf(id) {
+  const m = id.match(/reg([a-z]+)$/);
+  return m ? m[1].toUpperCase().split('').join('-') : null;
+}
+
+/** Usage shards, and the regulations they came from. */
 async function usage(out, months) {
   const index = await fetchText(STATS);
   const all = [...index.matchAll(/href="(\d{4}-\d{2})\/"/g)].map((m) => m[1]);
   const shards = [];
+  const used = new Set();
   for (const month of all.slice(-months)) {
     const listing = await fetchText(`${STATS}${month}/chaos/`);
-    for (const [format, id] of Object.entries(USAGE_FORMATS)) {
+    for (const [format, ids] of Object.entries(USAGE_FORMATS)) {
+      const id = ids.find((i) => listing.includes(`"${i}-0.json"`));
+      if (!id) continue;
+      used.add(regulationOf(id));
       for (const cutoff of CUTOFFS) {
         const name = `${id}-${cutoff}.json`;
         if (!listing.includes(`"${name}"`)) continue;
@@ -150,7 +169,7 @@ async function usage(out, months) {
       }
     }
   }
-  return shards;
+  return { shards, regulations: [...used] };
 }
 
 /**
@@ -177,12 +196,6 @@ async function learnsets(out) {
   return [{ path: 'learnsets/champions.json', kind: 'learnsets', source: 'showdown', version: commit }];
 }
 
-/** The regulation the usage formats are for: "gen9championsbssregmc" gives "M-C". */
-function regulation() {
-  const m = USAGE_FORMATS.singles.match(/reg([a-z]+)$/);
-  return m ? m[1].toUpperCase().split('').join('-') : null;
-}
-
 function signingKey(path) {
   const pem = path ? readFileSync(path, 'utf8') : process.env.DUELNOTE_SIGNING_KEY;
   if (!pem) throw new Error('no signing key: pass --key or set DUELNOTE_SIGNING_KEY');
@@ -195,27 +208,40 @@ async function main() {
   rmSync(a.out, { recursive: true, force: true });
   mkdirSync(a.out, { recursive: true });
   const checkout = calcCheckout(a.work);
+  const stats = await usage(a.out, a.months);
   const shards = [
     ...buildCalc(checkout, a.out),
     ...copySets(checkout, a.out),
     ...copyProfiles(a.out),
-    ...(await usage(a.out, a.months)),
+    ...stats.shards,
     ...(await learnsets(a.out)),
   ];
+  // Named only when the usage isn't from the current regulation yet.
+  const usageRegulation = stats.regulations.includes(REGULATION) ? undefined : stats.regulations.sort().at(-1);
   for (const s of shards) {
     const buf = readFileSync(join(a.out, s.path));
     s.sha256 = sha256(buf);
     s.size = buf.length;
   }
   const manifest = JSON.stringify(
-    { schema: SCHEMA, built_at: new Date().toISOString(), regulation: regulation(), shards },
+    {
+      schema: SCHEMA,
+      built_at: new Date().toISOString(),
+      regulation: REGULATION,
+      usage_regulation: usageRegulation,
+      shards,
+    },
     null,
     1,
   );
   writeFileSync(join(a.out, 'manifest.json'), manifest);
   writeFileSync(join(a.out, 'manifest.json.sig'), sign(null, Buffer.from(manifest), key).toString('base64') + '\n');
   const total = shards.reduce((n, s) => n + s.size, 0);
-  console.log(`${shards.length} shards, ${(total / 1e6).toFixed(1)} MB, signed`);
+  console.log(
+    `${shards.length} shards, ${(total / 1e6).toFixed(1)} MB, regulation ${REGULATION}` +
+      (usageRegulation ? `, usage from ${usageRegulation}` : '') +
+      ', signed',
+  );
 }
 
 main().catch((e) => {
