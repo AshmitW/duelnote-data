@@ -1,6 +1,6 @@
 // Builds Duelnote's data packs into an output folder: the calculator bundle,
-// sample sets, usage statistics, learnsets and layout profiles, then a manifest with
-// SHA-256 checksums signed with ed25519.
+// sample sets, usage statistics, learnsets, Champions dex and layout profiles,
+// then a manifest with SHA-256 checksums signed with ed25519.
 //
 // Usage: node pipeline/build.mjs --out out --work work [--key signing.key] [--months 1]
 // The signing key is read from --key, or from the DUELNOTE_SIGNING_KEY
@@ -11,13 +11,28 @@ import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildChampionsDex } from './showdown.mjs';
 
 const SCHEMA = 1;
 const CALC_REPO = 'https://github.com/smogon/damage-calc.git';
 const STATS = 'https://www.smogon.com/stats/';
-// Showdown's data for this game (MIT): the movepool each species can have.
+// Showdown's data for this game (MIT): learnsets and the Champions dex.
 const SHOWDOWN = 'smogon/pokemon-showdown';
-const LEARNSETS = 'data/mods/champions/learnsets.ts';
+const SHOWDOWN_FILES = {
+  learnsets: 'data/mods/champions/learnsets.ts',
+  pokedex: 'data/pokedex.ts',
+  formatsData: 'data/mods/champions/formats-data.ts',
+  moves: 'data/moves.ts',
+  championsMoves: 'data/mods/champions/moves.ts',
+  items: 'data/items.ts',
+  championsItems: 'data/mods/champions/items.ts',
+  abilities: 'data/abilities.ts',
+  championsAbilities: 'data/mods/champions/abilities.ts',
+  typechart: 'data/typechart.ts',
+  movesText: 'data/text/moves.ts',
+  abilitiesText: 'data/text/abilities.ts',
+  itemsText: 'data/text/items.ts',
+};
 // The regulation being played now. Set by hand when the game moves on; the
 // usage statistics follow by themselves once Smogon publishes them.
 const REGULATION = 'M-D';
@@ -179,16 +194,20 @@ async function usage(out, months) {
 }
 
 /**
- * Every move each species can learn in this game, from Showdown, as
- * { species id: [move ids] }. Read line by line rather than run: the source
- * is TypeScript, and nothing fetched is ever executed.
+ * Learnsets and Champions dex data, from one pinned Showdown commit. Nothing
+ * fetched is ever executed: only TypeScript data literals are read.
  */
-async function learnsets(out) {
+async function showdown(out) {
   const commit = JSON.parse(await fetchText(`https://api.github.com/repos/${SHOWDOWN}/commits/master`)).sha;
-  const text = await fetchText(`https://raw.githubusercontent.com/${SHOWDOWN}/${commit}/${LEARNSETS}`);
+  const base = `https://raw.githubusercontent.com/${SHOWDOWN}/${commit}/`;
+  const entries = await Promise.all(
+    Object.entries(SHOWDOWN_FILES).map(async ([k, path]) => [k, await fetchText(base + path)]),
+  );
+  const files = Object.fromEntries(entries);
+
   const table = {};
   let species = null;
-  for (const line of text.split('\n')) {
+  for (const line of files.learnsets.split('\n')) {
     const mon = line.match(/^\t([a-z0-9]+): \{/);
     if (mon) {
       species = mon[1];
@@ -199,7 +218,14 @@ async function learnsets(out) {
   }
   if (Object.keys(table).length < 100) throw new Error(`learnsets: only ${Object.keys(table).length} species read`);
   write(out, 'learnsets/champions.json', JSON.stringify(table));
-  return [{ path: 'learnsets/champions.json', kind: 'learnsets', source: 'showdown', version: commit }];
+
+  const dex = buildChampionsDex(files, table);
+  write(out, 'dex/champions.json', JSON.stringify(dex));
+
+  return [
+    { path: 'learnsets/champions.json', kind: 'learnsets', source: 'showdown', version: commit },
+    { path: 'dex/champions.json', kind: 'dex', source: 'showdown', version: commit },
+  ];
 }
 
 function signingKey(path) {
@@ -220,7 +246,7 @@ async function main() {
     ...copySets(checkout, a.out),
     ...copyProfiles(a.out),
     ...stats.shards,
-    ...(await learnsets(a.out)),
+    ...(await showdown(a.out)),
   ];
   // Named only when the usage isn't from the current regulation yet.
   const usageRegulation = stats.regulations.includes(REGULATION) ? undefined : stats.regulations.sort().at(-1);
